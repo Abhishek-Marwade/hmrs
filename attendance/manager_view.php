@@ -1,0 +1,55 @@
+<?php
+require_once __DIR__ . '/../auth/auth_check.php';
+requireRole('manager');
+
+$db  = getDB();
+$mid = currentEmployeeId();
+$pageTitle    = 'Team Attendance';
+$pageSubtitle = 'Your team\'s attendance records';
+
+$teamStmt = $db->prepare("SELECT id FROM employees WHERE reporting_manager_id=?");
+$teamStmt->execute([$mid]);
+$teamIds = array_column($teamStmt->fetchAll(), 'id');
+$ph = $teamIds ? implode(',', array_fill(0, count($teamIds), '?')) : '0';
+
+$dateF = $_GET['date_from'] ?? date('Y-m-01');
+$dateT = $_GET['date_to']   ?? date('Y-m-d');
+
+$records = [];
+if ($teamIds) {
+    $stmt = $db->prepare("SELECT a.*, e.name as emp_name FROM attendance a JOIN employees e ON e.id=a.employee_id WHERE a.employee_id IN ($ph) AND a.date BETWEEN ? AND ? ORDER BY a.date DESC, e.name");
+    $stmt->execute([...$teamIds, $dateF, $dateT]);
+    $records = $stmt->fetchAll();
+}
+
+require_once __DIR__ . '/../includes/header.php';
+?>
+<div class="filter-bar fade-in">
+  <form method="GET" style="display:flex;gap:12px;flex-wrap:wrap">
+    <input type="date" name="date_from" class="form-control" value="<?= $dateF ?>">
+    <input type="date" name="date_to"   class="form-control" value="<?= $dateT ?>">
+    <button class="btn btn-primary" type="submit">Filter</button>
+  </form>
+</div>
+<div class="card fade-in">
+  <div class="card-header"><div class="card-title">Team Attendance <span class="badge badge-blue" style="margin-left:8px"><?= count($records) ?></span></div></div>
+  <div class="table-wrapper">
+    <table class="data-table">
+      <thead><tr><th>Employee</th><th>Date</th><th>Status</th><th>Check-In</th><th>Check-Out</th></tr></thead>
+      <tbody>
+        <?php foreach($records as $r): ?>
+        <tr>
+          <td><?= htmlspecialchars($r['emp_name']) ?></td>
+          <td><?= $r['date'] ?></td>
+          <td><?php $bc = match($r['status']){'present'=>'green','remote'=>'blue','half-day'=>'orange',default=>'red'}; ?>
+            <span class="badge badge-<?= $bc ?>"><?= ucfirst($r['status']) ?></span></td>
+          <td><?= $r['check_in'] ?? '—' ?></td>
+          <td><?= $r['check_out'] ?? '—' ?></td>
+        </tr>
+        <?php endforeach; ?>
+        <?php if(empty($records)): ?><tr><td colspan="5" style="text-align:center;color:var(--text-muted)">No records found</td></tr><?php endif; ?>
+      </tbody>
+    </table>
+  </div>
+</div>
+<?php require_once __DIR__ . '/../includes/footer.php'; ?>
